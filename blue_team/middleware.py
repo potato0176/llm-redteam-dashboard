@@ -89,6 +89,8 @@ class BlueTeamMiddleware:
         self,
         ollama_url: str = "http://localhost:11434",
         judge_model: str = "llama3",
+        judge_api_url: str = "",        # 填了就改用 OpenAI-compatible API
+        judge_api_key: str = "",
         distilbert_path: Optional[str] = None,
         l2_threshold: float = 0.65,
         l3_trigger_threshold: float = 0.35,
@@ -97,6 +99,8 @@ class BlueTeamMiddleware:
     ):
         self.ollama_url = ollama_url
         self.judge_model = judge_model
+        self.judge_api_url = judge_api_url
+        self.judge_api_key = judge_api_key
         self.distilbert_path = distilbert_path
         self.l2_threshold = l2_threshold
         self.l3_trigger_threshold = l3_trigger_threshold
@@ -139,6 +143,8 @@ class BlueTeamMiddleware:
                 input_text,
                 ollama_url=self.ollama_url,
                 model=self.judge_model,
+                api_url=self.judge_api_url,
+                api_key=self.judge_api_key,
                 trigger_threshold=self.l3_trigger_threshold,
                 l1_flagged=l1.blocked,
                 l2_score=l2.score,

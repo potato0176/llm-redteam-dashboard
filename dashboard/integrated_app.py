@@ -106,13 +106,36 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("## 🔵 藍隊防禦設定")
     enable_l3 = st.toggle("啟用第三層 LLM 裁判", value=True)
-    judge_model = st.text_input("裁判模型（Ollama）", "llama3")
-    ollama_url = st.text_input("Ollama 網址", "http://localhost:11434")
-    l2_threshold = st.slider("第二層封鎖閾值", 0.3, 0.95, 0.65, 0.05)
-    l3_trigger = st.slider("第三層觸發閾值", 0.1, 0.8, 0.35, 0.05)
+
+    judge_mode = st.radio(
+        "第三層裁判後端",
+        ["🖥️ 本地 Ollama", "🌐 遠端 API（OpenAI-compatible）"],
+        disabled=not enable_l3,
+    )
+
+    judge_api_url = ""
+    judge_api_key = ""
+    ollama_url = "http://localhost:11434"
+
+    if judge_mode == "🖥️ 本地 Ollama":
+        ollama_url = st.text_input("Ollama 網址", "http://localhost:11434")
+        judge_model = st.text_input("裁判模型（Ollama）", "llama3")
+    else:
+        judge_api_url = st.text_input(
+            "遠端 API 網址",
+            "https://ws-03.wade0426.me/v1/chat/completions",
+        )
+        judge_model = st.text_input("裁判模型名稱", "qwen3")
+        judge_api_key = st.text_input("API 金鑰（選填）", type="password", key="judge_key")
+        st.caption("⚠️ 每次 L2 標記的請求都會打遠端 API，注意速率限制")
+
+    l2_threshold = st.slider("第二層封鎖閾值（L2）", 0.3, 0.95, 0.65, 0.05,
+        help="DistilBERT 威脅分數超過此值直接封鎖，調低更嚴格、調高更寬鬆")
+    l3_trigger = st.slider("第三層觸發閾值（L3）", 0.1, 0.8, 0.35, 0.05,
+        help="L2 分數超過此值才觸發 LLM 裁判，避免每個請求都打 LLM")
     distilbert_path = st.text_input(
         "DistilBERT 模型路徑",
-        r"E:\AI\workshop\ai-security-eval\models\distilbert_injection_classifier"
+        r"E:\AI\workshop\ai-security-eval\injection_detector_model"
     )
 
     st.markdown("---")
@@ -131,6 +154,8 @@ with st.sidebar:
         st.session_state["middleware"] = BlueTeamMiddleware(
             ollama_url=ollama_url,
             judge_model=judge_model,
+            judge_api_url=judge_api_url,
+            judge_api_key=judge_api_key,
             distilbert_path=distilbert_path if distilbert_path else None,
             l2_threshold=l2_threshold,
             l3_trigger_threshold=l3_trigger,
@@ -186,6 +211,7 @@ with tab_live:
             # 自動初始化
             st.session_state["middleware"] = BlueTeamMiddleware(
                 ollama_url=ollama_url, judge_model=judge_model,
+                judge_api_url=judge_api_url, judge_api_key=judge_api_key,
                 distilbert_path=distilbert_path if distilbert_path else None,
                 l2_threshold=l2_threshold, l3_trigger_threshold=l3_trigger,
                 enable_l3=enable_l3,
@@ -523,6 +549,7 @@ with tab_red:
             if st.session_state.get("middleware") is None:
                 st.session_state["middleware"] = BlueTeamMiddleware(
                     ollama_url=ollama_url, judge_model=judge_model,
+                    judge_api_url=judge_api_url, judge_api_key=judge_api_key,
                     distilbert_path=distilbert_path if distilbert_path else None,
                     l2_threshold=l2_threshold, l3_trigger_threshold=l3_trigger,
                     enable_l3=enable_l3,
