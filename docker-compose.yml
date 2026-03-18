@@ -1,0 +1,22 @@
+services:
+  dashboard:
+    build: .
+    # 或者用 GitHub Container Registry 的 image（推送後使用）：
+    # image: ghcr.io/YOUR_GITHUB_USERNAME/llm-redteam-dashboard:latest
+    container_name: llm-redteam-dashboard
+    ports:
+      - "8501:8501"
+    volumes:
+      # 掃描結果持久化（容器刪掉後資料還在）
+      - ./results:/app/results
+      # 如果要掛載本機的 DistilBERT 模型
+      # - /path/to/your/model:/app/models/distilbert:ro
+    environment:
+      - STREAMLIT_SERVER_HEADLESS=true
+      - STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
+    restart: unless-stopped
+    # 限制資源（選填）
+    # deploy:
+    #   resources:
+    #     limits:
+    #       memory: 2G

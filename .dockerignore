@@ -1,0 +1,23 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.pyc
+*.pyo
+.venv
+venv
+env
+
+# 結果（volume 掛載，不需要打進 image）
+results/
+
+# 開發工具
+.vscode
+.idea
+*.egg-info
+
+# 文件
+*.md
+!README.md

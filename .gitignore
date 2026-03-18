@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+
+# 環境變數（不要上傳 API key！）
+.env
+.env.*
+
+# 掃描結果（通常不需要版控）
+results/*.json
+results/blue_team_logs/*.jsonl
+
+# 模型檔案（太大了）
+models/
+*.bin
+*.safetensors
+*.gguf
+*.pt
+*.ckpt
+
+# 開發工具
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
