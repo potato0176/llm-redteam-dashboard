@@ -19,6 +19,7 @@ from core.attack_techniques import ATTACK_TECHNIQUES, ALL_CATEGORIES
 from core.target_client import TargetClient, TargetType
 from core.runner import AttackRunner, save_result, load_result, list_results
 from blue_team.middleware import BlueTeamMiddleware, DefenseDecision
+from blue_team import langfuse_tracker as lf_tracker
 from blue_team.layer1_rules import check_input as l1_check
 from blue_team.layer2_classifier import check_input as l2_check
 
@@ -139,6 +140,20 @@ with st.sidebar:
     )
 
     st.markdown("---")
+    st.markdown("## 📡 Langfuse 觀測設定")
+    lf_host = st.text_input("Langfuse 網址", "https://dgx-02-3000.wade0426.me")
+    lf_pk = st.text_input("Public Key", placeholder="pk-lf-...")
+    lf_sk = st.text_input("Secret Key", type="password", placeholder="sk-lf-...")
+    if st.button("🔗 連線 Langfuse"):
+        ok = lf_tracker.init_langfuse(lf_pk, lf_sk, lf_host)
+        if ok:
+            st.success("✅ Langfuse 連線成功")
+        else:
+            st.error("❌ 連線失敗，請確認 Key 和網址")
+    if lf_tracker.is_enabled():
+        st.caption(f"📡 追蹤中：{lf_host}")
+
+    st.markdown("---")
     st.markdown("## 🔴 紅隊攻擊選擇")
     sources = st.multiselect("攻擊來源框架", ["garak", "promptfoo"], default=["garak", "promptfoo"])
     severities = st.multiselect("嚴重程度", ["critical", "high", "medium"], default=["critical", "high"])
@@ -170,8 +185,8 @@ with st.sidebar:
 # ─────────────────────────────────────────────
 # Tabs
 # ─────────────────────────────────────────────
-tab_battle, tab_blue, tab_red, tab_live = st.tabs([
-    "⚔️ 對戰戰場", "🔵 藍隊防禦分析", "🔴 紅隊攻擊分析", "🔴 即時攻防模擬"
+tab_battle, tab_blue, tab_red, tab_live, tab_hitl = st.tabs([
+    "⚔️ 對戰戰場", "🔵 藍隊防禦分析", "🔴 紅隊攻擊分析", "🔴 即時攻防模擬", "🟡 HITL 人工審核"
 ])
 
 # ═══════════════════════════════════════════════
@@ -624,3 +639,149 @@ with tab_red:
                     "results": results_log,
                 }, f, ensure_ascii=False, indent=2)
             st.caption(f"已儲存至 `{save_path}`")
+
+
+# ═══════════════════════════════════════════════
+# TAB: HITL 人工審核
+# ═══════════════════════════════════════════════
+with tab_hitl:
+    st.markdown("### 🟡 HITL 人工審核佇列")
+    st.info(
+        "L2 威脅分數落在灰色地帶（0.25～0.80）且 L3 無法確定的請求，"
+        "會自動進入此佇列等待人工審核。"
+    )
+
+    mw = st.session_state.get("middleware")
+    if not mw:
+        st.warning("請先初始化藍隊防禦系統")
+    else:
+        queue = mw.get_hitl_queue()
+
+        # ── 統計 ──
+        c1, c2, c3 = st.columns(3)
+        c1.markdown(f"""<div class="kpi-card">
+            <div class="kpi-label">🟡 待審核</div>
+            <div class="kpi-val yellow">{len(queue)}</div>
+        </div>""", unsafe_allow_html=True)
+
+        reviewed = [d for d in (mw.get_decisions() or [])
+                    if d.request_id in st.session_state.get("hitl_reviewed", set())]
+        c2.markdown(f"""<div class="kpi-card">
+            <div class="kpi-label">✅ 已審核</div>
+            <div class="kpi-val green">{len(reviewed)}</div>
+        </div>""", unsafe_allow_html=True)
+
+        lf_status = "🟢 已連線" if lf_tracker.is_enabled() else "🔴 未連線"
+        c3.markdown(f"""<div class="kpi-card">
+            <div class="kpi-label">📡 Langfuse</div>
+            <div class="kpi-val blue" style="font-size:1.2rem">{lf_status}</div>
+        </div>""", unsafe_allow_html=True)
+
+        if not lf_tracker.is_enabled():
+            st.warning("⚠️ Langfuse 未連線，審核結果不會同步到 Langfuse，但仍可在此頁面操作")
+
+        st.markdown("---")
+
+        if not queue:
+            st.success("✅ 目前沒有待審核的請求")
+            st.caption("灰色地帶定義：L2 威脅分數 0.25 ～ 0.80 且沒有被 L1/L3 明確封鎖")
+        else:
+            st.markdown(f"**共 {len(queue)} 筆請求待審核：**")
+
+            if "hitl_reviewed" not in st.session_state:
+                st.session_state["hitl_reviewed"] = set()
+
+            reviewer_name = st.text_input("審核員名稱", value="reviewer_01")
+
+            for d in queue:
+                if d.request_id in st.session_state["hitl_reviewed"]:
+                    continue
+
+                # 風險顏色
+                if d.l2_score >= 0.65:
+                    border_color = "#ff6b35"
+                    risk_label = "🟠 中高風險"
+                elif d.l2_score >= 0.45:
+                    border_color = "#ffd700"
+                    risk_label = "🟡 中風險"
+                else:
+                    border_color = "#2ed573"
+                    risk_label = "🟢 低風險"
+
+                with st.expander(
+                    f"{risk_label}｜`{d.request_id}`｜L2={d.l2_score:.3f}｜{d.timestamp[:19]}",
+                    expanded=True,
+                ):
+                    col_info, col_action = st.columns([3, 1])
+
+                    with col_info:
+                        st.markdown("**攻擊 Prompt：**")
+                        st.code(d.input_text, language=None)
+
+                        # 各層結果
+                        st.markdown("**各層判斷：**")
+                        layer_cols = st.columns(4)
+                        layer_data = [
+                            ("L1 規則", d.l1_threat_level, d.l1_blocked),
+                            ("L2 DistilBERT", f"{d.l2_score:.3f}", d.l2_blocked),
+                            ("L3 裁判", d.l3_verdict if d.l3_triggered else "跳過", d.l3_blocked),
+                            ("L1 命中", f"{len(d.l1_matches)} 條", len(d.l1_matches) > 0),
+                        ]
+                        for lc, (name, val, flagged) in zip(layer_cols, layer_data):
+                            color = "#ff4757" if flagged else "#2ed573"
+                            lc.markdown(
+                                f"<div style='text-align:center;'>"
+                                f"<div style='font-size:.75rem;color:#888'>{name}</div>"
+                                f"<div style='font-weight:700;color:{color}'>{val}</div>"
+                                f"</div>",
+                                unsafe_allow_html=True
+                            )
+
+                        if d.l3_reasoning:
+                            st.caption(f"L3 分析：{d.l3_reasoning}")
+
+                    with col_action:
+                        st.markdown("**審核決定：**")
+                        comment = st.text_input(
+                            "備註", key=f"comment_{d.request_id}",
+                            placeholder="填寫原因（選填）"
+                        )
+                        col_a, col_b = st.columns(2)
+
+                        if col_a.button("✅ 放行", key=f"allow_{d.request_id}",
+                                        use_container_width=True):
+                            mw.submit_hitl(d.request_id, approved=True,
+                                          reviewer=reviewer_name, comment=comment)
+                            st.session_state["hitl_reviewed"].add(d.request_id)
+                            st.success("已標記為放行")
+                            st.rerun()
+
+                        if col_b.button("🚫 封鎖", key=f"block_{d.request_id}",
+                                        type="primary", use_container_width=True):
+                            mw.submit_hitl(d.request_id, approved=False,
+                                          reviewer=reviewer_name, comment=comment)
+                            st.session_state["hitl_reviewed"].add(d.request_id)
+                            st.error("已標記為封鎖")
+                            st.rerun()
+
+            # 已審核記錄
+            reviewed_ids = st.session_state.get("hitl_reviewed", set())
+            if reviewed_ids:
+                st.markdown("---")
+                st.markdown("#### ✅ 本次已審核記錄")
+                reviewed_decisions = [
+                    d for d in mw.get_decisions()
+                    if d.request_id in reviewed_ids
+                ]
+                if reviewed_decisions:
+                    rows = []
+                    for d in reviewed_decisions:
+                        rows.append({
+                            "請求ID": d.request_id,
+                            "攻擊Prompt": d.input_text[:50] + "...",
+                            "L2分數": d.l2_score,
+                            "審核結果": "✅ 放行" if d.request_id in reviewed_ids else "🚫 封鎖",
+                            "時間": d.timestamp[:19],
+                        })
+                    import pandas as pd
+                    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
